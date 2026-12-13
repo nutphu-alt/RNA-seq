@@ -124,7 +124,7 @@ NXF_VER=26.04.6 nextflow run main.nf --mode 3 -w ~/rnaseq_work --max_cpus 16 --m
 ```
 
 ```
-FastQC (raw) -> Trimmomatic -> FastQC (trimmed)
+Trimmomatic
   -> STAR (genome BAM + transcriptome BAM, one run per sample) -> Qualimap rnaseq
   -> Salmon (alignment mode) -> tximport (gene counts and TPM)
   -> DESeq2 (model fitted once) -> one DE analysis per contrast -> GO / KEGG enrichment
@@ -132,14 +132,15 @@ FastQC (raw) -> Trimmomatic -> FastQC (trimmed)
   -> MultiQC report
 ```
 
+Mode 3 does not run FastQC. Check the reads with modes 1 and 2 before a full run.
+
 ## 3. Output
 
 Mode 3 writes to `results_<date>/mode_3/`:
 
 | Folder | Contents |
 |---|---|
-| `multiqc/` | `multiqc_report.html`: FastQC, Trimmomatic, STAR, Qualimap, Salmon, gene types and mitochondrial % |
-| `fastqc/raw/`, `fastqc/trimmed/` | FastQC reports |
+| `multiqc/` | `multiqc_report.html`: Trimmomatic, STAR, Qualimap, Salmon, gene types and mitochondrial % |
 | `trimmed_reads/summaries/` | Trimmomatic log and read pairs kept, per sample |
 | `star/<sample>/` | Sorted genome BAM + index (for IGV), STAR logs, splice junctions |
 | `qualimap/<sample>/` | Reads in exons / introns / between genes, 5'–3' coverage bias, strandedness |

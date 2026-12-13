@@ -107,7 +107,11 @@ All other settings are in `nextflow.config`.
 NXF_VER=26.04.6 nextflow run main.nf --mode 1
 ```
 
-Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`. Flowchart: [docs/flowcharts/mode1_fastqc_raw.png](docs/flowcharts/mode1_fastqc_raw.png).
+Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`.
+
+<p align="center">
+<img width="700" alt="Flow chart of mode 1" src="docs/images/flowchart_mode1.png" />
+</p>
 
 ### Mode 2: trim reads
 
@@ -115,7 +119,11 @@ Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`. Flowch
 NXF_VER=26.04.6 nextflow run main.nf --mode 2
 ```
 
-Trims the reads with Trimmomatic [2], then checks them again with FastQC. Use it to test the trimming before mode 3. Reports are in `mode_2/fastqc/trimmed/`, and the share of reads kept per sample in `mode_2/trimmed_reads/summaries/`. Flowchart: [docs/flowcharts/mode2_trim_fastqc.png](docs/flowcharts/mode2_trim_fastqc.png).
+Trims the reads with Trimmomatic [2], then checks them again with FastQC. Use it to test the trimming before mode 3. Reports are in `mode_2/fastqc/trimmed/`, and the share of reads kept per sample in `mode_2/trimmed_reads/summaries/`.
+
+<p align="center">
+<img width="700" alt="Flow chart of mode 2" src="docs/images/flowchart_mode2.png" />
+</p>
 
 ### Mode 3: full analysis
 
@@ -132,7 +140,12 @@ FastQC (raw) -> Trimmomatic -> FastQC (trimmed)
   -> MultiQC report
 ```
 
-FastQC, Qualimap, MultiQC, enrichment and the cluster analysis can each be turned off (`--run_fastqc false` and so on). Flowchart with every step, its tool version and its output folder: [docs/flowcharts/mode3_full_analysis.png](docs/flowcharts/mode3_full_analysis.png).
+FastQC, Qualimap, MultiQC, enrichment and the cluster analysis can each be turned off (`--run_fastqc false` and so on).
+
+<p align="center">
+<a href="docs/images/flowchart_mode3.png"><img width="850" alt="Flow chart of mode 3" src="docs/images/flowchart_mode3.png" /></a>
+<br><em>Click to enlarge.</em>
+</p>
 
 ## 3. Output
 

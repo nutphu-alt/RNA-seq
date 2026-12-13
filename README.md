@@ -15,7 +15,7 @@ The pipeline takes paired-end RNA-seq reads and a table of the comparisons you w
 
 Reads are aligned once with STAR [3]; the transcriptome alignments are quantified with Salmon [4] and summed to genes with tximport [5]. DESeq2 [6] fits the model once and tests each comparison, with apeglm [7] fold-change shrinkage. Enrichment uses clusterProfiler [8].
 
-The default settings are for mouse (Ensembl GRCm39, release 112). Human is supported (`--species human` with a human genome and annotation).
+The default settings are for human (Ensembl GRCh38, release 116). Mouse is supported: see [Mouse data](#mouse-data).
 
 ## 2. Download and run
 
@@ -56,10 +56,10 @@ Put your files in the `data` folder. Each mode needs only the files marked for i
 | `raw_reads/<sample>_{1,2}.fastq.gz` | Paired-end reads (any location works; see below) | 1, 2, 3 |
 | `adapters/adapters.fa` | Adapter sequences for Trimmomatic | 2, 3 |
 | `contrasts.csv` | One row per comparison: `id,variable,reference,target` | 3 |
-| `reference/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz` | Genome, `.gz` or uncompressed | 3 |
-| `reference/Mus_musculus.GRCm39.112.gtf.gz` | Gene annotation, `.gz` or uncompressed | 3 |
+| `reference/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz` | Genome, `.gz` or uncompressed | 3 |
+| `reference/Homo_sapiens.GRCh38.116.gtf.gz` | Gene annotation, `.gz` or uncompressed | 3 |
 
-Examples are in `assets/samplesheet_example.csv` and `assets/contrasts_example.csv`:
+Examples are in `assets/samplesheet_example.csv` and `assets/contrasts_example.csv`. They come from a mouse data set (4T1 and B16F10 cell lines); run such data as shown in [Mouse data](#mouse-data).
 
 ```
 sample,condition,fastq_1,fastq_2
@@ -75,7 +75,28 @@ id,variable,reference,target
 - In `contrasts.csv`, a positive log2 fold change means higher in `target` than in `reference`.
 - Save the CSV files as plain CSV. Excel's "CSV UTF-8" adds a hidden character that the pipeline rejects.
 
-The mouse reference files come from Ensembl release 112:
+The human reference files come from Ensembl release 116 (June 2026), the last numbered Ensembl release:
+
+```bash
+mkdir -p data/reference && cd data/reference
+wget https://ftp.ensembl.org/pub/release-116/fasta/homo_sapiens/dna/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz
+wget https://ftp.ensembl.org/pub/release-116/gtf/homo_sapiens/Homo_sapiens.GRCh38.116.gtf.gz
+```
+
+To keep the files elsewhere, point to them with `--data_dir`, or one by one with `--input`, `--contrasts`, `--genome_fasta`, `--gtf` and `--adapters`.
+
+### Mouse data
+
+For mouse samples, such as the 4T1 / B16F10 example, set the species, a cache label and the mouse reference files:
+
+```bash
+NXF_VER=26.04.6 nextflow run main.nf --mode 3 -w ~/rnaseq_work \
+    --species mouse --genome_version GRCm39_ens112 \
+    --genome_fasta data/reference/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz \
+    --gtf data/reference/Mus_musculus.GRCm39.112.gtf.gz
+```
+
+The same settings can be kept in a file and passed with `-params-file` (one `name: value` per line). The mouse files used for the example come from Ensembl release 112:
 
 ```bash
 mkdir -p data/reference && cd data/reference
@@ -83,7 +104,7 @@ wget https://ftp.ensembl.org/pub/release-112/fasta/mus_musculus/dna/Mus_musculus
 wget https://ftp.ensembl.org/pub/release-112/gtf/mus_musculus/Mus_musculus.GRCm39.112.gtf.gz
 ```
 
-To keep the files elsewhere, point to them with `--data_dir`, or one by one with `--input`, `--contrasts`, `--genome_fasta`, `--gtf` and `--adapters`.
+`--species` must match the genome: it chooses the GO database (org.Hs.eg.db or org.Mm.eg.db) and the KEGG organism (hsa or mmu), which look up the gene ids of the annotation. Mouse genes with the human setting (or the reverse) give empty enrichment results.
 
 ### Run
 
@@ -96,8 +117,8 @@ nextflow run main.nf --mode <1, 2 or 3> [other arguments]
 | `--mode` | `3` | `1`, `2` or `3` (see below) |
 | `--data_dir` | `data` | Folder with the input files above |
 | `--design` | `~ condition` | DESeq2 design; every variable must be a sample-sheet column |
-| `--species` | `mouse` | `mouse` or `human`; sets the GO database and KEGG organism |
-| `--genome_version` | `GRCm39_ens112` | Label of the reference cache. Give each genome + annotation pair its own label |
+| `--species` | `human` | `human` or `mouse`; sets the GO database and KEGG organism |
+| `--genome_version` | `GRCh38_ens116` | Label of the reference cache. Give each genome + annotation pair its own label |
 | `--read_length` | `151` | Read length; STAR uses `read_length - 1` as `--sjdbOverhang` |
 | `--de_padj`, `--de_lfc` | `0.01`, `1` | A gene is significant when padj < `de_padj` and \|log2FC\| ≥ `de_lfc` |
 | `--de_lfc_type` | `shrunken` | Apply the cutoff to the apeglm-`shrunken` or the `unshrunken` log2FC |
@@ -188,7 +209,7 @@ bash tests/stub_test.sh            # checks the workflow wiring in modes 1-3 wit
 bash tests/mini/run_mini_test.sh   # real tools on a small simulated data set with a known answer (~15 min first time)
 ```
 
-The mini test simulates 4 samples over 745 mouse genes, with ribosomal genes 8× higher and collagen / integrin / laminin / MMP genes 8× lower in one condition. Expected: 143 significant genes (99 up, 44 down), no false positives.
+The mini test (run as mouse) simulates 4 samples over 745 mouse genes, with ribosomal genes 8× higher and collagen / integrin / laminin / MMP genes 8× lower in one condition. Expected: 143 significant genes (99 up, 44 down), no false positives.
 
 ## 5. References
 

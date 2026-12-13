@@ -12,7 +12,7 @@ cat > "$W/mini.config" <<CFG
 params {
     input = '$W/data/samplesheet.csv';  contrasts = '$W/data/contrasts.csv'
     genome_fasta = '$W/data/genome.fa.gz';  gtf = '$W/data/genes.gtf';  adapters = '$W/data/adapters.fa'
-    genome_version = 'mini';  read_length = 100
+    species = 'mouse';  genome_version = 'mini';  read_length = 100      // mouse gene ids (pipeline default: human)
     trimmomatic_qual = 'LEADING:3 TRAILING:3 SLIDINGWINDOW:4:15 MINLEN:36'
     reference_cache = '$W/reference_cache'
     max_cpus = 2;  max_memory = '6 GB'

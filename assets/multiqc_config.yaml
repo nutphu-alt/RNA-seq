@@ -1,11 +1,21 @@
 # MultiQC settings for the RNA_seq pipeline (added 2026-12-11)
 title: "RNA_seq pipeline"
-subtitle: "Quality control: trimming, alignment, quantification, gene types"
-intro_text: "Trimmomatic, STAR, Qualimap rnaseq, Salmon, and the share of reads per gene type (expression/gene_biotype_summary.tsv). FastQC is not part of mode 3 (2026-12-13): its reports come from modes 1 and 2."
+subtitle: "Quality control: reads, trimming, alignment, quantification, gene types"
+intro_text: "FastQC on raw and trimmed reads, Trimmomatic, STAR, Qualimap rnaseq, Salmon, and the share of reads per gene type (expression/gene_biotype_summary.tsv)."
 
-# sections in pipeline order
+# raw and trimmed FastQC as two separate sections, then the pipeline order
 module_order:
+  - fastqc:
+      name: "FastQC (raw reads)"
+      anchor: "fastqc_raw"
+      path_filters_exclude:
+        - "*trimmed_*"
   - trimmomatic
+  - fastqc:
+      name: "FastQC (trimmed reads)"
+      anchor: "fastqc_trimmed"
+      path_filters:
+        - "*trimmed_*"
   - star
   - qualimap
   - salmon

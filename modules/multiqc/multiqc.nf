@@ -2,11 +2,11 @@
  * MultiQC: one HTML report over the run's QC output (added 2026-12-11).
  *
  * Runs in mode 3 only (modes 1 and 2 give the FastQC reports alone; 2026-12-11):
- *   Trimmomatic, STAR (Log.final.out), Qualimap, Salmon (aux_info, lib_format_counts.json),
- *   gene types and mitochondrial % (tximport_genes.R, *_mqc.tsv custom content).
- *   FastQC was removed from mode 3 on 2026-12-13, so the report has no FastQC sections.
+ *   FastQC raw + trimmed, Trimmomatic, STAR (Log.final.out), Salmon (aux_info, lib_format_counts.json),
+ *   gene types and mitochondrial % (tximport_genes.R, *_mqc.tsv custom content)
  *
- * assets/multiqc_config.yaml (params.multiqc_config) sets the title and the section order.
+ * assets/multiqc_config.yaml (params.multiqc_config) sets the title, the section order (raw and trimmed
+ * FastQC as two sections) and merges read 1 / read 2 into one row per sample in the General Statistics.
  * Output: <outdir>/multiqc/multiqc_report.html (+ multiqc_report_data/ with every number as a table).
  */
 process multiqc {

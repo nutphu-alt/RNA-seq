@@ -14,13 +14,12 @@ nextflow.enable.dsl=2
  *   mode 1   FastQC on raw reads
  *   mode 2   Trimmomatic + FastQC on trimmed reads
  *   mode 3   full analysis:
- *              Trimmomatic -> STAR (ONE run: genome BAM + transcriptome BAM)
+ *              FastQC (raw, trimmed) -> Trimmomatic -> STAR (ONE run: genome BAM + transcriptome BAM)
  *              -> Salmon (alignment mode) -> tximport (gene counts / TPM by gene_id)
  *              -> DESeq2 QC (model fitted once) -> DESeq2 DE per contrast
  *              -> GO / KEGG enrichment per contrast -> cluster analysis over all conditions
  *              -> Qualimap rnaseq on each genome BAM (read origin, 5'-3' coverage bias)
  *              -> MultiQC report (mode 3 only)
- *            no FastQC in mode 3 (removed 2026-12-13): check the reads with modes 1 and 2 first
  *
  * Differences from Neoantigen-discovery-V.2:
  *   - input is a sample sheet (sample, condition, fastq_1, fastq_2) and a contrasts table;
@@ -90,6 +89,12 @@ def check_no_bom(path) {
     if (file(path, checkIfExists: true).text.startsWith('\uFEFF')) {
         error "${path} starts with a byte-order mark (Excel 'CSV UTF-8'): save it as plain CSV ('CSV (Comma delimited)')"
     }
+}
+
+
+// FastQC output (condition, id, [html], [zip]) -> the zip files only, for MultiQC
+def fastqc_zips(ch) {
+    return ch.map { _cond, _id, _html, zip -> zip }.flatten()
 }
 
 
@@ -213,9 +218,11 @@ workflow {
         star_idx   = star_index(genome_fa, gtf)            // storeDir-cached
         salmon_ref = salmon_reference(genome_fa, gtf)      // storeDir-cached: (transcripts.fa, tx2gene_biotype.tsv)
 
-        // Trimming (no FastQC in mode 3 since 2026-12-13: read QC is done with modes 1 and 2)
+        // QC + trimming
+        fq_raw  = fastqc_raw(reads_ch, 'raw')
         trim    = trim_reads(reads_ch, adapters)
         trimmed = trim.reads
+        fq_trim = fastqc_trimmed(trimmed, 'trimmed')
 
         // Alignment (one STAR run per sample) and Salmon
         star = star_align(trimmed, star_idx, salmon_ref)
@@ -231,11 +238,13 @@ workflow {
             ? qualimap_rnaseq(star.bam, gtf).results.map { _id, dir -> dir }
             : channel.empty()
 
-        // MultiQC (mode 3 only): Trimmomatic, STAR, Qualimap, Salmon, gene types / mitochondrial %
+        // MultiQC (mode 3 only): FastQC raw + trimmed, Trimmomatic, STAR, Qualimap, Salmon, gene types / mitochondrial %
         if (params.run_multiqc.toString().toBoolean()) {
             def mqc_config = file(params.multiqc_config, checkIfExists: true)
-            mqc_files = trim.log
-                .mix(star.log.map { _id, f -> f },
+            mqc_files = fastqc_zips(fq_raw)
+                .mix(fastqc_zips(fq_trim),
+                     trim.log,
+                     star.log.map { _id, f -> f },
                      qualimap_dirs,
                      quant_dirs.flatten(),
                      genes.mqc.flatten())

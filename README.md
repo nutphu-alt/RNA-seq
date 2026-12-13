@@ -46,66 +46,6 @@ cd RNA-seq
 
   then run `wsl --shutdown` in Windows and open WSL again.
 
-### Input files
-
-Put your files in the `data` folder. Each mode needs only the files marked for it.
-
-| File in `data/` | What it is | Needed by mode |
-|---|---|:---:|
-| `samplesheet.csv` | One row per sample: `sample,condition,fastq_1,fastq_2` | 1, 2, 3 |
-| `raw_reads/<sample>_{1,2}.fastq.gz` | Paired-end reads (any location works; see below) | 1, 2, 3 |
-| `adapters/adapters.fa` | Adapter sequences for Trimmomatic | 2, 3 |
-| `contrasts.csv` | One row per comparison: `id,variable,reference,target` | 3 |
-| `reference/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz` | Genome, `.gz` or uncompressed | 3 |
-| `reference/Homo_sapiens.GRCh38.116.gtf.gz` | Gene annotation, `.gz` or uncompressed | 3 |
-
-Examples are in `assets/samplesheet_example.csv` and `assets/contrasts_example.csv`. They come from a mouse data set (4T1 and B16F10 cell lines); run such data as shown in [Mouse data](#mouse-data).
-
-```
-sample,condition,fastq_1,fastq_2
-4T1_RNA1,4T1,raw_reads/4T1_RNA1_1.fastq.gz,raw_reads/4T1_RNA1_2.fastq.gz
-...
-id,variable,reference,target
-4T1_vs_B16F10,condition,B16F10,4T1
-```
-
-- FASTQ paths can be absolute, or relative to the folder of the sample sheet.
-- Sample names may contain only letters, digits, `.`, `_` and `-`, and must all be different.
-- Extra columns (for example `batch`) can be used in the design: `--design "~ batch + condition"`. Put the variable you compare last.
-- In `contrasts.csv`, a positive log2 fold change means higher in `target` than in `reference`.
-- Save the CSV files as plain CSV. Excel's "CSV UTF-8" adds a hidden character that the pipeline rejects.
-
-The human reference files come from Ensembl release 116 (June 2026), the last numbered Ensembl release:
-
-```bash
-mkdir -p data/reference && cd data/reference
-wget https://ftp.ensembl.org/pub/release-116/fasta/homo_sapiens/dna/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz
-wget https://ftp.ensembl.org/pub/release-116/gtf/homo_sapiens/Homo_sapiens.GRCh38.116.gtf.gz
-```
-
-To keep the files elsewhere, point to them with `--data_dir`, or one by one with `--input`, `--contrasts`, `--genome_fasta`, `--gtf` and `--adapters`.
-
-### Mouse data
-
-For mouse samples, such as the 4T1 / B16F10 example, set the species, a cache label and the mouse reference files:
-
-```bash
-nextflow run main.nf --mode 3 -w ~/rnaseq_work \
-    --species mouse --genome_version GRCm39_ens112 \
-    --genome_fasta data/reference/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz \
-    --gtf data/reference/Mus_musculus.GRCm39.112.gtf.gz
-```
-
-The same settings can be kept in a file and passed with `-params-file` (one `name: value` per line). The mouse files used for the example come from Ensembl release 112:
-
-```bash
-mkdir -p data/reference && cd data/reference
-wget https://ftp.ensembl.org/pub/release-112/fasta/mus_musculus/dna/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz
-wget https://ftp.ensembl.org/pub/release-112/gtf/mus_musculus/Mus_musculus.GRCm39.112.gtf.gz
-```
-
-`--species` must match the genome: it chooses the GO database (org.Hs.eg.db or org.Mm.eg.db) and the KEGG organism (hsa or mmu), which look up the gene ids of the annotation. Mouse genes with the human setting (or the reverse) give empty enrichment results.
-
 ### Run
 
 ```bash
@@ -180,6 +120,66 @@ FastQC, Qualimap, MultiQC, enrichment and the cluster analysis can each be turne
 <a href="docs/images/flowchart_mode3.png"><img width="850" alt="Flow chart of mode 3" src="docs/images/flowchart_mode3.png" /></a>
 <br><em>Click to enlarge.</em>
 </p>
+
+### Input files
+
+Put your files in the `data` folder. Each mode needs only the files marked for it.
+
+| File in `data/` | What it is | Needed by mode |
+|---|---|:---:|
+| `samplesheet.csv` | One row per sample: `sample,condition,fastq_1,fastq_2` | 1, 2, 3 |
+| `raw_reads/<sample>_{1,2}.fastq.gz` | Paired-end reads (any location works; see below) | 1, 2, 3 |
+| `adapters/adapters.fa` | Adapter sequences for Trimmomatic | 2, 3 |
+| `contrasts.csv` | One row per comparison: `id,variable,reference,target` | 3 |
+| `reference/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz` | Genome, `.gz` or uncompressed | 3 |
+| `reference/Homo_sapiens.GRCh38.116.gtf.gz` | Gene annotation, `.gz` or uncompressed | 3 |
+
+Examples are in `assets/samplesheet_example.csv` and `assets/contrasts_example.csv`. They come from a mouse data set (4T1 and B16F10 cell lines); run such data as shown in [Mouse data](#mouse-data).
+
+```
+sample,condition,fastq_1,fastq_2
+4T1_RNA1,4T1,raw_reads/4T1_RNA1_1.fastq.gz,raw_reads/4T1_RNA1_2.fastq.gz
+...
+id,variable,reference,target
+4T1_vs_B16F10,condition,B16F10,4T1
+```
+
+- FASTQ paths can be absolute, or relative to the folder of the sample sheet.
+- Sample names may contain only letters, digits, `.`, `_` and `-`, and must all be different.
+- Extra columns (for example `batch`) can be used in the design: `--design "~ batch + condition"`. Put the variable you compare last.
+- In `contrasts.csv`, a positive log2 fold change means higher in `target` than in `reference`.
+- Save the CSV files as plain CSV. Excel's "CSV UTF-8" adds a hidden character that the pipeline rejects.
+
+The human reference files come from Ensembl release 116 (June 2026), the last numbered Ensembl release:
+
+```bash
+mkdir -p data/reference && cd data/reference
+wget https://ftp.ensembl.org/pub/release-116/fasta/homo_sapiens/dna/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz
+wget https://ftp.ensembl.org/pub/release-116/gtf/homo_sapiens/Homo_sapiens.GRCh38.116.gtf.gz
+```
+
+To keep the files elsewhere, point to them with `--data_dir`, or one by one with `--input`, `--contrasts`, `--genome_fasta`, `--gtf` and `--adapters`.
+
+### Mouse data
+
+For mouse samples, such as the 4T1 / B16F10 example, set the species, a cache label and the mouse reference files:
+
+```bash
+nextflow run main.nf --mode 3 -w ~/rnaseq_work \
+    --species mouse --genome_version GRCm39_ens112 \
+    --genome_fasta data/reference/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz \
+    --gtf data/reference/Mus_musculus.GRCm39.112.gtf.gz
+```
+
+The same settings can be kept in a file and passed with `-params-file` (one `name: value` per line). The mouse files used for the example come from Ensembl release 112:
+
+```bash
+mkdir -p data/reference && cd data/reference
+wget https://ftp.ensembl.org/pub/release-112/fasta/mus_musculus/dna/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz
+wget https://ftp.ensembl.org/pub/release-112/gtf/mus_musculus/Mus_musculus.GRCm39.112.gtf.gz
+```
+
+`--species` must match the genome: it chooses the GO database (org.Hs.eg.db or org.Mm.eg.db) and the KEGG organism (hsa or mmu), which look up the gene ids of the annotation. Mouse genes with the human setting (or the reverse) give empty enrichment results.
 
 ## 3. Output
 

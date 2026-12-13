@@ -1,0 +1,5 @@
+sample,condition,fastq_1,fastq_2
+4T1_RNA1,4T1,raw_reads/4T1_RNA1_1.fastq.gz,raw_reads/4T1_RNA1_2.fastq.gz
+4T1_RNA2,4T1,raw_reads/4T1_RNA2_1.fastq.gz,raw_reads/4T1_RNA2_2.fastq.gz
+B16F10_RNA1,B16F10,raw_reads/B16F10_RNA1_1.fastq.gz,raw_reads/B16F10_RNA1_2.fastq.gz
+B16F10_RNA2,B16F10,raw_reads/B16F10_RNA2_1.fastq.gz,raw_reads/B16F10_RNA2_2.fastq.gz

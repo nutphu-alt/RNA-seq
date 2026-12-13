@@ -1,0 +1,7 @@
+name: fastqc_env
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - fastqc=0.12.1
+  - openjdk=17                  # FastQC needs >=8; pinned so Java does not float

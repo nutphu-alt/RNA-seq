@@ -1,0 +1,8 @@
+name: qualimap_env
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # pinned 2026-12-12: the versions the solver picked when the step was added and tested
+  - bioconda::qualimap=2.3
+  - conda-forge::openjdk=27

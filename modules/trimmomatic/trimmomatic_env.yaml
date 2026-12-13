@@ -1,0 +1,7 @@
+name: trimmomatic_env
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - trimmomatic=0.41
+  - openjdk=25                  # Trimmomatic 0.41 (bioconda) requires openjdk >=25

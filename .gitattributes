@@ -1,0 +1,4 @@
+# Unix line endings everywhere: the scripts run on Linux / WSL, and "#!/usr/bin/env Rscript\r" fails
+* text=auto eol=lf
+*.png binary
+*.gz binary

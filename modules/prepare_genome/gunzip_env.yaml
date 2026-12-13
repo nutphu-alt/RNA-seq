@@ -1,0 +1,5 @@
+name: gunzip_env
+channels:
+  - conda-forge
+dependencies:
+  - gzip=1.15                    # pinned 2026-12-11 (version used in the end-to-end test)

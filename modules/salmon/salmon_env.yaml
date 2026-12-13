@@ -1,0 +1,8 @@
+name: salmon_env
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # 2026-11-23: latest release (2026-11-19). nf-core/rnaseq 3.28.0 pins 2.11.0 (it predates 2.12.0);
+  # 2.12.0 fixes an audit of 2.11.0, mostly in alignment mode (-a), which Neoantigen-discovery-V.2 uses.
+  - bioconda::salmon=2.12.0

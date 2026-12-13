@@ -1,0 +1,10 @@
+name: star_env
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # STAR 2.7.11b has been rebuilt against several htslib releases; only build
+  # h5814d7d_9 (2026-10-28) uses htslib 1.24, so the solver picks that build to
+  # satisfy samtools=1.24. STAR's own code is identical across these builds.
+  - star=2.7.11b
+  - samtools=1.24

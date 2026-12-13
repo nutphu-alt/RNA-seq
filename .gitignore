@@ -1,0 +1,23 @@
+# Input data, caches and run outputs -- never commit these
+data/
+work/
+results_*/
+reference_cache/
+.nextflow/
+.nextflow.log*
+*.pid
+
+# Test outputs
+tests/stub_data/
+tests/mini/run/
+
+# Local notes and review output (not part of the pipeline)
+PIPELINE_NOTES.md
+Claude outputs/
+
+# Python / R / editor leftovers
+__pycache__/
+*.pyc
+.Rhistory
+.RData
+.DS_Store

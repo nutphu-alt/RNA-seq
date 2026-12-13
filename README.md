@@ -91,7 +91,7 @@ nextflow run main.nf --mode <1, 2 or 3> [other arguments]
 | `--de_lfc_type` | `shrunken` | Apply the cutoff to the apeglm-`shrunken` or the `unshrunken` log2FC |
 | `--de_lfc_test` | `false` | `true`: DESeq2 tests \|log2FC\| > `de_lfc` directly (stricter) |
 | `--salmon_libtype` | `A` | Library strandedness: `A` (detect), `IU`, `ISF` or `ISR` |
-| `--run_kegg`, `--run_enrichment`, `--run_cluster_analysis`, `--run_qualimap`, `--run_multiqc` | `true` | Turn a step off with `false` |
+| `--run_fastqc`, `--run_kegg`, `--run_enrichment`, `--run_cluster_analysis`, `--run_qualimap`, `--run_multiqc` | `true` | Turn a step off with `false` |
 | `--cluster_variable` | `condition` | Sample-sheet column whose groups are compared in the cluster analysis |
 | `--max_cpus`, `--max_memory` | `30`, `52 GB` | Limits of your machine |
 | `--outdir` | `results_<date>` | Output folder. Each mode writes into its own sub-folder (`mode_1/`, `mode_2/`, `mode_3/`) |
@@ -107,7 +107,7 @@ All other settings are in `nextflow.config`.
 NXF_VER=26.04.6 nextflow run main.nf --mode 1
 ```
 
-Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`.
+Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`. Flowchart: [docs/flowcharts/mode1_fastqc_raw.png](docs/flowcharts/mode1_fastqc_raw.png).
 
 ### Mode 2: trim reads
 
@@ -115,7 +115,7 @@ Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`.
 NXF_VER=26.04.6 nextflow run main.nf --mode 2
 ```
 
-Trims the reads with Trimmomatic [2], then checks them again with FastQC. Use it to test the trimming before mode 3. Reports are in `mode_2/fastqc/trimmed/`, and the share of reads kept per sample in `mode_2/trimmed_reads/summaries/`.
+Trims the reads with Trimmomatic [2], then checks them again with FastQC. Use it to test the trimming before mode 3. Reports are in `mode_2/fastqc/trimmed/`, and the share of reads kept per sample in `mode_2/trimmed_reads/summaries/`. Flowchart: [docs/flowcharts/mode2_trim_fastqc.png](docs/flowcharts/mode2_trim_fastqc.png).
 
 ### Mode 3: full analysis
 
@@ -132,6 +132,8 @@ FastQC (raw) -> Trimmomatic -> FastQC (trimmed)
   -> MultiQC report
 ```
 
+FastQC, Qualimap, MultiQC, enrichment and the cluster analysis can each be turned off (`--run_fastqc false` and so on). Flowchart with every step, its tool version and its output folder: [docs/flowcharts/mode3_full_analysis.png](docs/flowcharts/mode3_full_analysis.png).
+
 ## 3. Output
 
 Mode 3 writes to `results_<date>/mode_3/`:
@@ -139,7 +141,7 @@ Mode 3 writes to `results_<date>/mode_3/`:
 | Folder | Contents |
 |---|---|
 | `multiqc/` | `multiqc_report.html`: FastQC, Trimmomatic, STAR, Qualimap, Salmon, gene types and mitochondrial % |
-| `fastqc/raw/`, `fastqc/trimmed/` | FastQC reports |
+| `fastqc/raw/`, `fastqc/trimmed/` | FastQC reports (not with `--run_fastqc false`) |
 | `trimmed_reads/summaries/` | Trimmomatic log and read pairs kept, per sample |
 | `star/<sample>/` | Sorted genome BAM + index (for IGV), STAR logs, splice junctions |
 | `qualimap/<sample>/` | Reads in exons / introns / between genes, 5'–3' coverage bias, strandedness |

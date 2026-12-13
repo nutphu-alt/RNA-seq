@@ -14,7 +14,7 @@ nextflow.enable.dsl=2
  *   mode 1   FastQC on raw reads
  *   mode 2   Trimmomatic + FastQC on trimmed reads
  *   mode 3   full analysis:
- *              FastQC (raw, trimmed) -> Trimmomatic -> STAR (ONE run: genome BAM + transcriptome BAM)
+ *              FastQC (raw, trimmed; params.run_fastqc) -> Trimmomatic -> STAR (ONE run: genome BAM + transcriptome BAM)
  *              -> Salmon (alignment mode) -> tximport (gene counts / TPM by gene_id)
  *              -> DESeq2 QC (model fitted once) -> DESeq2 DE per contrast
  *              -> GO / KEGG enrichment per contrast -> cluster analysis over all conditions
@@ -218,11 +218,13 @@ workflow {
         star_idx   = star_index(genome_fa, gtf)            // storeDir-cached
         salmon_ref = salmon_reference(genome_fa, gtf)      // storeDir-cached: (transcripts.fa, tx2gene_biotype.tsv)
 
-        // QC + trimming
-        fq_raw  = fastqc_raw(reads_ch, 'raw')
+        // QC + trimming. FastQC on raw and trimmed reads is on by default; --run_fastqc false skips both
+        // (the reads are then checked with modes 1 and 2 only). Modes 1 and 2 always run FastQC.
+        def run_fastqc = params.run_fastqc.toString().toBoolean()
+        fq_raw  = run_fastqc ? fastqc_raw(reads_ch, 'raw') : channel.empty()
         trim    = trim_reads(reads_ch, adapters)
         trimmed = trim.reads
-        fq_trim = fastqc_trimmed(trimmed, 'trimmed')
+        fq_trim = run_fastqc ? fastqc_trimmed(trimmed, 'trimmed') : channel.empty()
 
         // Alignment (one STAR run per sample) and Salmon
         star = star_align(trimmed, star_idx, salmon_ref)
@@ -238,7 +240,7 @@ workflow {
             ? qualimap_rnaseq(star.bam, gtf).results.map { _id, dir -> dir }
             : channel.empty()
 
-        // MultiQC (mode 3 only): FastQC raw + trimmed, Trimmomatic, STAR, Qualimap, Salmon, gene types / mitochondrial %
+        // MultiQC (mode 3 only): FastQC raw + trimmed (if run_fastqc), Trimmomatic, STAR, Qualimap, Salmon, gene types / mitochondrial %
         if (params.run_multiqc.toString().toBoolean()) {
             def mqc_config = file(params.multiqc_config, checkIfExists: true)
             mqc_files = fastqc_zips(fq_raw)

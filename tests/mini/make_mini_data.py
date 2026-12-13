@@ -6,7 +6,7 @@ Builds, in <outdir>:
   genes.gtf      Ensembl-style gene / transcript / exon records, real mouse gene ids and names
                  (mouse_genes_ens112.tsv = protein-coding genes from Ensembl GRCm39 release 112),
                  1-2 transcripts per gene, 2-3 exons each -> STAR splices, Salmon / tximport sum isoforms
-  <sample>_{1,2}.fastq.gz  2 x 100 bp unstranded paired-end reads, 4 samples:
+  <sample>_{1,2}.fastq.gz  2 x 100 bp paired-end reads (unstranded by default), 4 samples:
                  4T1_RNA1, 4T1_RNA2 (condition 4T1), B16F10_RNA1, B16F10_RNA2 (condition B16F10)
   samplesheet.csv, contrasts.csv
 
@@ -14,13 +14,18 @@ Known truth (truth.tsv): genes named Rpl*/Rps*/Mrpl*/Mrps* are 8x higher in 4T1,
 Col*/Itg*/Lam*/Mmp* are 8x lower in 4T1; everything else is unchanged. Replicates differ by
 negative-binomial noise (dispersion 0.02).
 
-usage: make_mini_data.py <mouse_genes_ens112.tsv> <outdir> [fragments_per_sample=150000]
+usage: make_mini_data.py <mouse_genes_ens112.tsv> <outdir> [fragments_per_sample=150000] [library=unstranded]
+  library: unstranded | forward (read 1 on the transcript's strand, Salmon ISF) | reverse (dUTP, Salmon ISR)
+  (2026-12-13, to test the pipeline's strandedness check; the same seed gives the same fragments)
 """
 import gzip, os, random, re, sys
 
 random.seed(7)
 genes_tsv, outdir = sys.argv[1], sys.argv[2]
 n_frag = int(sys.argv[3]) if len(sys.argv) > 3 else 150000
+library = sys.argv[4] if len(sys.argv) > 4 else "unstranded"
+if library not in ("unstranded", "forward", "reverse"):
+    sys.exit("library must be unstranded, forward or reverse -- got " + library)
 os.makedirs(outdir, exist_ok=True)
 READ, FRAG_MEAN, FRAG_SD = 100, 250, 30
 COMP = str.maketrans("ACGT", "TGCA")
@@ -115,8 +120,9 @@ for sid, cond in samples:
                 st = random.randint(0, L - fl)
                 frag = seq[st:st + fl]
                 a, b = frag[:READ], frag[-READ:].translate(COMP)[::-1]
-                if random.random() < 0.5:                       # unstranded library
-                    a, b = b, a
+                swap = random.random() < 0.5                    # drawn for every library: same fragments
+                if library == "reverse" or (library == "unstranded" and swap):
+                    a, b = b, a                                 # read 1 from the antisense strand
                 k += 1
                 r1.write(f"@{sid}.{k} 1\n{a}\n+\n{qual}\n")
                 r2.write(f"@{sid}.{k} 2\n{b}\n+\n{qual}\n")

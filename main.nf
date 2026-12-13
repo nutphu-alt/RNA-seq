@@ -14,11 +14,14 @@ nextflow.enable.dsl=2
  *   mode 1   FastQC on raw reads
  *   mode 2   Trimmomatic + FastQC on trimmed reads
  *   mode 3   full analysis:
- *              FastQC (raw, trimmed; params.run_fastqc) -> Trimmomatic -> STAR (ONE run: genome BAM + transcriptome BAM)
- *              -> Salmon (alignment mode) -> tximport (gene counts / TPM by gene_id)
+ *              FastQC (raw, trimmed; params.run_fastqc) -> Trimmomatic (params.run_trimmomatic)
+ *              -> samples with < params.min_trimmed_reads read pairs left are dropped (2026-12-13)
+ *              -> STAR (ONE run: genome BAM + transcriptome BAM)
+ *              -> Salmon (alignment mode) -> strandedness per sample (2026-12-13)
+ *              -> tximport (gene counts / TPM by gene_id)
  *              -> DESeq2 QC (model fitted once) -> DESeq2 DE per contrast
  *              -> GO / KEGG enrichment per contrast -> cluster analysis over all conditions
- *              -> Qualimap rnaseq on each genome BAM (read origin, 5'-3' coverage bias)
+ *              -> Qualimap rnaseq on each genome BAM (read origin, 5'-3' coverage bias; protocol from the strandedness)
  *              -> MultiQC report (mode 3 only)
  *
  * Differences from Neoantigen-discovery-V.2:
@@ -48,6 +51,7 @@ include { enrichment }                          from './modules/enrichment/enric
 include { cluster_analysis }                    from './modules/cluster_analysis/cluster_analysis.nf'
 include { multiqc }                             from './modules/multiqc/multiqc.nf'
 include { qualimap_rnaseq }                     from './modules/qualimap/qualimap_rnaseq.nf'
+include { samplesheet_kept }                    from './modules/samplesheet/samplesheet_kept.nf'
 
 
 /*
@@ -92,6 +96,108 @@ def check_no_bom(path) {
 }
 
 
+/*
+ * Trimmomatic -summary -> [input read pairs, read pairs with both reads kept] (2026-12-13). Stops on a summary without
+ * these lines (Trimmomatic failed or changed its format) rather than treating the sample as empty.
+ */
+def trimmomatic_pairs(summary) {
+    def lines = summary.readLines()
+    def value = { String key ->
+        def line = lines.find { l -> l.startsWith(key + ':') }
+        if (!line) error "${summary.name}: no '${key}:' line -- cannot check the read pairs left after trimming"
+        return line.substring(key.length() + 1).trim() as long
+    }
+    return [value.call('Input Read Pairs'), value.call('Both Surviving Reads')]
+}
+
+
+/*
+ * After low-read samples are dropped (2026-12-13): stop when a contrast group, a design variable or the cluster
+ * variable is left without the samples DESeq2 needs; warn for a contrast group left with one sample.
+ */
+def check_kept_samples(kept, sheet_rows, contrast_rows, design_vars) {
+    def table = "trimmed_reads/summaries/read_pairs_after_trimming.tsv"
+    if (!kept) error "No sample has >= ${params.min_trimmed_reads} read pairs after Trimmomatic (--min_trimmed_reads) -- see ${table}"
+    def dropped = sheet_rows.collect { r -> r.sample }.findAll { id -> !(id in kept) }
+    if (!dropped) return
+    log.warn "Dropped (< ${params.min_trimmed_reads} read pairs after Trimmomatic): ${dropped.join(', ')}. Analysing ${kept.size()} sample(s); see ${table}"
+    def rows = sheet_rows.findAll { r -> r.sample in kept }
+    contrast_rows.each { c ->
+        [c.reference, c.target].each { lv ->
+            def n = rows.count { r -> r[c.variable] == lv }
+            if (n == 0) error "Contrast '${c.id}': no '${lv}' sample left after dropping ${dropped.join(', ')} (--min_trimmed_reads ${params.min_trimmed_reads}) -- see ${table}"
+            if (n == 1) log.warn "Contrast '${c.id}': '${lv}' has 1 sample left after dropping low-read samples -- DESeq2 needs replicates for reliable results"
+        }
+    }
+    design_vars.each { v ->
+        if (rows.collect { r -> r[v] }.toUnique().size() < 2) error "Design variable '${v}' has a single value left after dropping ${dropped.join(', ')} -- DESeq2 cannot fit '${params.design}'"
+    }
+    if (params.run_cluster_analysis.toString().toBoolean() && rows.collect { r -> r[params.cluster_variable.toString()] }.toUnique().size() < 2) {
+        error "params.cluster_variable '${params.cluster_variable}' has a single value left after dropping ${dropped.join(', ')} -- the cluster analysis needs >= 2"
+    }
+}
+
+
+/*
+ * Strandedness of one sample from Salmon's lib_format_counts.json (2026-12-13), with nf-core/rnaseq's thresholds
+ * (params.stranded_threshold 0.8, params.unstranded_threshold 0.1). Fragments compatible with a forward format
+ * (read 1 on the transcript's strand: ISF, SF, OSF, MSF) against a reverse one (ISR, SR, OSR, MSR):
+ *   forward share >= stranded_threshold -> 'forward'    reverse share >= stranded_threshold -> 'reverse'
+ *   |forward - reverse| <= unstranded_threshold -> 'unstranded'    otherwise (or no counts) -> 'undetermined'
+ */
+def salmon_strandedness(quant_dir) {
+    def json   = quant_dir.resolve('lib_format_counts.json')
+    def counts = (json.exists() && json.size() > 0) ? (new groovy.json.JsonSlurper().parseText(json.text) as Map) : [:]
+    def total  = { List keys -> keys.collect { k -> (counts[k] ?: 0) as long }.sum() as long }
+    def fwd    = total.call(['ISF', 'SF', 'OSF', 'MSF'])
+    def rev    = total.call(['ISR', 'SR', 'OSR', 'MSR'])
+    def call   = 'undetermined'
+    def f_pct  = null
+    def r_pct  = null
+    if (fwd + rev > 0) {
+        def f = fwd / ((fwd + rev) as double)
+        def r = rev / ((fwd + rev) as double)
+        f_pct = Math.round(f * 1000) / 10.0d          // double: 50.0, not BigDecimal 5E+1
+        r_pct = Math.round(r * 1000) / 10.0d
+        if (f >= (params.stranded_threshold as double))                  call = 'forward'
+        else if (r >= (params.stranded_threshold as double))             call = 'reverse'
+        else if (Math.abs(f - r) <= (params.unstranded_threshold as double)) call = 'unstranded'
+    }
+    return [strandedness: call, forward: fwd, reverse: rev, forward_pct: f_pct, reverse_pct: r_pct,
+            salmon_format: counts.expected_format ?: 'NA']
+}
+
+
+// Qualimap -p for a strandedness call (forward = read 1 on the transcript's strand, as Salmon ISF)
+def qualimap_protocol_for(strandedness) {
+    if (params.qualimap_protocol.toString() != 'auto') return params.qualimap_protocol.toString()
+    if (strandedness == 'forward') return 'strand-specific-forward'
+    if (strandedness == 'reverse') return 'strand-specific-reverse'
+    return 'non-strand-specific'
+}
+
+
+/*
+ * Warnings over all samples' strandedness calls (2026-12-13). Warnings only: Salmon counted each sample with its own
+ * library type, so the counts stay valid, but different strandedness means a different kit or a sample swap.
+ */
+def check_strandedness(rows) {
+    rows.findAll { r -> r[1].strandedness == 'undetermined' }.each { r ->
+        log.warn "Sample '${r[0]}': strandedness undetermined (forward ${r[1].forward_pct} %, reverse ${r[1].reverse_pct} %) -- Qualimap runs it as non-strand-specific; see expression/strandedness.tsv"
+    }
+    def by_call = rows.findAll { r -> r[1].strandedness != 'undetermined' }.groupBy { r -> r[1].strandedness }
+    if (by_call.size() > 1) {
+        def detail = by_call.collect { call, rs -> "${call}: ${rs.collect { r -> r[0] }.join(', ')}" }.join(' | ')
+        log.warn "Samples differ in strandedness (${detail}) -- different library kits or a sample swap? Each sample is still counted with its own library type; see expression/strandedness.tsv"
+    }
+    def expected = [ISF: 'forward', ISR: 'reverse', IU: 'unstranded'][params.salmon_libtype.toString()]
+    if (expected) {
+        def off = rows.findAll { r -> r[1].strandedness != expected }
+        if (off) log.warn "--salmon_libtype ${params.salmon_libtype} expects ${expected} libraries, but ${off.collect { r -> "${r[0]} looks ${r[1].strandedness}" }.join(', ')} -- check --salmon_libtype (or use A)"
+    }
+}
+
+
 // FastQC output (condition, id, [html], [zip]) -> the zip files only, for MultiQC
 def fastqc_zips(ch) {
     return ch.map { _cond, _id, _html, zip -> zip }.flatten()
@@ -132,7 +238,8 @@ workflow {
     // Mode 3: full analysis
     else {
         log.info "MODE 3 -- full RNA-seq analysis: design ${params.design}, contrasts ${params.contrasts}"
-        adapters = file(params.adapters, checkIfExists: true)
+        def run_trimmomatic = params.run_trimmomatic.toString().toBoolean()
+        if (!run_trimmomatic) log.info "run_trimmomatic = false: raw reads go straight to STAR (no Trimmomatic, no min_trimmed_reads filter)"
 
         /*
          * Launch-time checks (2026-12-11 review): the design and the contrasts are otherwise only checked
@@ -142,7 +249,11 @@ workflow {
          *   - a contrast group with < 2 samples gets a warning (no replicate -> no dispersion estimate)
          *   - the DE settings (de_lfc_type, de_lfc_test, volcano_labels, de_padj, de_lfc) have valid values
          */
-        if (!(params.qualimap_protocol.toString() in ['non-strand-specific', 'strand-specific-forward', 'strand-specific-reverse'])) error "params.qualimap_protocol must be non-strand-specific, strand-specific-forward or strand-specific-reverse -- got '${params.qualimap_protocol}'"
+        if (!(params.qualimap_protocol.toString() in ['auto', 'non-strand-specific', 'strand-specific-forward', 'strand-specific-reverse'])) error "params.qualimap_protocol must be auto, non-strand-specific, strand-specific-forward or strand-specific-reverse -- got '${params.qualimap_protocol}'"
+        if (!(params.run_trimmomatic.toString().toLowerCase() in ['true', 'false'])) error "params.run_trimmomatic must be true or false -- got '${params.run_trimmomatic}'"
+        if (params.min_trimmed_reads.toString().isLong() == false || params.min_trimmed_reads.toString().toLong() < 0) error "params.min_trimmed_reads must be a whole number >= 0 -- got '${params.min_trimmed_reads}'"
+        if ((params.stranded_threshold as double) <= 0.5 || (params.stranded_threshold as double) > 1) error "params.stranded_threshold must be above 0.5 and at most 1 -- got '${params.stranded_threshold}'"
+        if ((params.unstranded_threshold as double) < 0 || (params.unstranded_threshold as double) >= 0.5) error "params.unstranded_threshold must be from 0 to below 0.5 -- got '${params.unstranded_threshold}'"
         if (!(params.de_lfc_type.toString() in ['shrunken', 'unshrunken'])) error "params.de_lfc_type must be 'shrunken' or 'unshrunken' -- got '${params.de_lfc_type}'"
         if (!(params.de_lfc_test.toString().toLowerCase() in ['true', 'false'])) error "params.de_lfc_test must be true or false -- got '${params.de_lfc_test}'"
         if (params.volcano_labels.toString().isInteger() == false || params.volcano_labels.toString().toInteger() < 0) error "params.volcano_labels must be a whole number >= 0 -- got '${params.volcano_labels}'"
@@ -154,7 +265,8 @@ workflow {
         def missing_vars  = design_vars.findAll { v -> !(v in sheet_cols) }
         if (missing_vars) error "Design '${params.design}': column(s) ${missing_vars.join(', ')} not in ${params.input}"
         check_no_bom(params.contrasts)
-        file(params.contrasts, checkIfExists: true).splitCsv(header: true, strip: true).each { row ->
+        def contrast_rows = file(params.contrasts, checkIfExists: true).splitCsv(header: true, strip: true)
+        contrast_rows.each { row ->
             if (!(row.variable in design_vars)) error "Contrast '${row.id}': variable '${row.variable}' is not in the design '${params.design}'"
             def levels = sheet_rows.collect { r -> r[row.variable] }
             [row.reference, row.target].each { lv ->
@@ -218,43 +330,114 @@ workflow {
         star_idx   = star_index(genome_fa, gtf)            // storeDir-cached
         salmon_ref = salmon_reference(genome_fa, gtf)      // storeDir-cached: (transcripts.fa, tx2gene_biotype.tsv)
 
-        // QC + trimming. FastQC on raw and trimmed reads is on by default; --run_fastqc false skips both
-        // (the reads are then checked with modes 1 and 2 only). Modes 1 and 2 always run FastQC.
+        /*
+         * QC + trimming. FastQC on raw and trimmed reads is on by default; --run_fastqc false skips both
+         * (the reads are then checked with modes 1 and 2 only). Modes 1 and 2 always run FastQC.
+         * Trimmomatic is on by default; --run_trimmomatic false sends the raw reads to STAR (2026-12-13).
+         * With trimming, a sample with < min_trimmed_reads read pairs left is dropped from STAR onwards (as
+         * nf-core/rnaseq); FastQC still runs on its trimmed reads, to show what went wrong.
+         */
         def run_fastqc = params.run_fastqc.toString().toBoolean()
-        fq_raw  = run_fastqc ? fastqc_raw(reads_ch, 'raw') : channel.empty()
-        trim    = trim_reads(reads_ch, adapters)
-        trimmed = trim.reads
-        fq_trim = run_fastqc ? fastqc_trimmed(trimmed, 'trimmed') : channel.empty()
+        fq_raw = run_fastqc ? fastqc_raw(reads_ch, 'raw') : channel.empty()
+        def fq_trim
+        def trim_log
+        def to_star                         // (condition, id, [read 1, read 2]) aligned by STAR
+        if (run_trimmomatic) {
+            trim     = trim_reads(reads_ch, file(params.adapters, checkIfExists: true))
+            fq_trim  = run_fastqc ? fastqc_trimmed(trim.reads, 'trimmed') : channel.empty()
+            trim_log = trim.log
+
+            def min_pairs = params.min_trimmed_reads.toString().toLong()
+            trim_pairs = trim.reads
+                .map { cond, id, reads -> tuple(id, cond, reads) }
+                .join(trim.summary.map { id, summary -> def n = trimmomatic_pairs(summary); tuple(id, n[0], n[1]) })   // (id, cond, reads, pairs in, pairs kept)
+            to_star = trim_pairs
+                .filter { r ->
+                    if (r[4] < min_pairs) log.warn "Sample '${r[0]}': ${r[4]} of ${r[3]} read pairs left after Trimmomatic (< --min_trimmed_reads ${min_pairs}) -- dropped from STAR onwards"
+                    r[4] >= min_pairs
+                }
+                .map { id, cond, reads, _n_in, _n_kept -> tuple(cond, id, reads) }
+            trim_pairs
+                .map { id, cond, _reads, n_in, n_kept -> "${id}\t${cond}\t${n_in}\t${n_kept}\t${n_kept >= min_pairs ? 'kept' : 'dropped'}" }
+                .collectFile(name: 'read_pairs_after_trimming.tsv', newLine: true, sort: true,
+                             seed: "sample\tcondition\tinput_read_pairs\tread_pairs_kept\tstatus_min_${min_pairs}",
+                             storeDir: "${params.outdir}/mode_${params.mode}/trimmed_reads/summaries")
+        } else {
+            fq_trim  = channel.empty()
+            trim_log = channel.empty()
+            to_star  = reads_ch
+        }
+
+        // Samples that go on: checked against the contrasts / design, then a sample sheet with only them for tximport and DESeq2
+        kept_ids = to_star
+            .map { _cond, id, _reads -> id }
+            .toSortedList()
+            .map { ids -> check_kept_samples(ids, sheet_rows, contrast_rows, design_vars); ids }
+        kept_sheet = samplesheet_kept(samplesheet, kept_ids)
 
         // Alignment (one STAR run per sample) and Salmon
-        star = star_align(trimmed, star_idx, salmon_ref)
-        quant_dirs = salmon_quant(star.tx_bam, salmon_ref).quant
+        star = star_align(to_star, star_idx, salmon_ref)
+        quant = salmon_quant(star.tx_bam, salmon_ref).quant
+        quant_dirs = quant
             .map { _id, dir -> dir }
             .toSortedList { a, b -> a.name <=> b.name }     // fixed order -> reproducible task hash
 
-        // Gene level
-        genes = tximport(quant_dirs, salmon_ref, samplesheet)
+        /*
+         * Strandedness per sample from Salmon (2026-12-13): expression/strandedness.tsv, a MultiQC table, warnings
+         * (check_strandedness), and Qualimap's protocol when qualimap_protocol = 'auto'.
+         */
+        strand = quant.map { id, dir -> tuple(id, salmon_strandedness(dir)) }
+        strand_rows = strand
+            .toSortedList { a, b -> a[0] <=> b[0] }
+            .map { rows -> check_strandedness(rows); rows }
+        strand_rows
+            .map { rows ->
+                (["sample\tstrandedness\tforward_fragments\treverse_fragments\tforward_pct\treverse_pct\tsalmon_libtype\tqualimap_protocol"] +
+                 rows.collect { id, x -> "${id}\t${x.strandedness}\t${x.forward}\t${x.reverse}\t${x.forward_pct}\t${x.reverse_pct}\t${x.salmon_format}\t${qualimap_protocol_for(x.strandedness)}" }).join('\n')
+            }
+            .collectFile(name: 'strandedness.tsv', newLine: true, storeDir: "${params.outdir}/mode_${params.mode}/expression")
+        strand_mqc = strand_rows
+            .map { rows ->
+                (["# id: 'strandedness'",
+                  "# section_name: 'Strandedness'",
+                  "# description: 'Library strandedness per sample from Salmon (lib_format_counts.json): forward / reverse share of stranded fragments; forward or reverse at >= ${params.stranded_threshold}, unstranded when they differ by <= ${params.unstranded_threshold}.'",
+                  "# plot_type: 'table'",
+                  "Sample\tStrandedness\tForward (%)\tReverse (%)\tSalmon library type\tQualimap protocol"] +
+                 rows.collect { id, x -> "${id}\t${x.strandedness}\t${x.forward_pct}\t${x.reverse_pct}\t${x.salmon_format}\t${qualimap_protocol_for(x.strandedness)}" }).join('\n')
+            }
+            .collectFile(name: 'strandedness_mqc.tsv', newLine: true)
 
-        // Qualimap rnaseq: genomic origin of reads, coverage along genes (RNA degradation), per sample
+        // Gene level
+        genes = tximport(quant_dirs, salmon_ref, kept_sheet)
+
+        // Qualimap rnaseq: genomic origin of reads, coverage along genes (RNA degradation), per sample.
+        // qualimap_protocol = 'auto': each sample's protocol from its strandedness (waits for its Salmon run)
+        qualimap_in = params.qualimap_protocol.toString() == 'auto'
+            ? star.bam.map { cond, id, bam, bai -> tuple(id, cond, bam, bai) }
+                .join(strand)
+                .map { id, cond, bam, bai, x -> tuple(cond, id, bam, bai, qualimap_protocol_for(x.strandedness)) }
+            : star.bam.map { cond, id, bam, bai -> tuple(cond, id, bam, bai, params.qualimap_protocol.toString()) }
         qualimap_dirs = params.run_qualimap.toString().toBoolean()
-            ? qualimap_rnaseq(star.bam, gtf).results.map { _id, dir -> dir }
+            ? qualimap_rnaseq(qualimap_in, gtf).results.map { _id, dir -> dir }
             : channel.empty()
 
-        // MultiQC (mode 3 only): FastQC raw + trimmed (if run_fastqc), Trimmomatic, STAR, Qualimap, Salmon, gene types / mitochondrial %
+        // MultiQC (mode 3 only): FastQC raw + trimmed (if run_fastqc), Trimmomatic (if run_trimmomatic), STAR, Qualimap, Salmon,
+        // strandedness, gene types / mitochondrial %
         if (params.run_multiqc.toString().toBoolean()) {
             def mqc_config = file(params.multiqc_config, checkIfExists: true)
             mqc_files = fastqc_zips(fq_raw)
                 .mix(fastqc_zips(fq_trim),
-                     trim.log,
+                     trim_log,
                      star.log.map { _id, f -> f },
                      qualimap_dirs,
                      quant_dirs.flatten(),
+                     strand_mqc,
                      genes.mqc.flatten())
             multiqc(mqc_files.collect(), mqc_config)
         }
 
         // DESeq2: model fitted once, then one task per contrast
-        qc = deseq2_qc(genes.txi, genes.annotation, samplesheet)
+        qc = deseq2_qc(genes.txi, genes.annotation, kept_sheet)
         de = deseq2_de(contrasts_ch, qc.dds, genes.annotation)
 
         if (params.run_enrichment.toString().toBoolean()) {

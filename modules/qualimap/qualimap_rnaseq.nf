@@ -10,8 +10,11 @@
  *
  * Input: star_align's coordinate-sorted genome BAM and the (decompressed) GTF. With -pe Qualimap counts
  * fragments and sorts each BAM by read name itself, in the task's tmp/ folder (temporary space ~ BAM size).
- * params.qualimap_protocol: non-strand-specific (default; correct for any library) | strand-specific-forward |
- * strand-specific-reverse. Java heap = 80 % of task.memory.
+ * Protocol (2026-12-13): given per sample by main.nf. With params.qualimap_protocol = 'auto' (default) it is the
+ * sample's strandedness detected from Salmon's lib_format_counts.json (forward -> strand-specific-forward,
+ * reverse -> strand-specific-reverse, unstranded / undetermined -> non-strand-specific), so Qualimap waits for
+ * that sample's Salmon run; any other value of params.qualimap_protocol is used for every sample.
+ * Java heap = 80 % of task.memory.
  * Output: <outdir>/qualimap/<sample>/ (qualimapReport.html, rnaseq_qc_results.txt, raw_data_qualimapReport/),
  * also shown in the MultiQC report.
  */
@@ -24,7 +27,7 @@ process qualimap_rnaseq {
     conda "${moduleDir}/qualimap_env.yaml"
 
     input:
-    tuple val(condition), val(sample_id), path(bam), path(bai)
+    tuple val(condition), val(sample_id), path(bam), path(bai), val(protocol)
     path(gtf)
 
     output:
@@ -41,7 +44,7 @@ process qualimap_rnaseq {
         -bam ${bam} \\
         -gtf ${gtf} \\
         -outdir ${sample_id} \\
-        -p ${params.qualimap_protocol} \\
+        -p ${protocol} \\
         -pe \\
         -outformat HTML
 

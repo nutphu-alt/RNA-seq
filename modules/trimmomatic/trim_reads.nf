@@ -2,7 +2,9 @@
 //   - the first tuple element is the sample's condition (Neoantigen-discovery-V.2: sample_type);
 //   - Trimmomatic's -summary (input / surviving read pairs) is written and always published (2026-12-11 review),
 //     so the share of reads lost to trimming can be checked per sample;
-//   - its console log is kept as <sample>_trimmomatic.log for MultiQC (MultiQC reads the log, not -summary).
+//   - its console log is kept as <sample>_trimmomatic.log for MultiQC (MultiQC reads the log, not -summary);
+//   - the -summary is emitted with the sample id (2026-12-13): main.nf reads "Both Surviving Reads" from it and drops
+//     a sample with fewer than params.min_trimmed_reads read pairs (mode 3).
 process trim_reads {
 
     tag "${sample_id}"
@@ -23,7 +25,7 @@ process trim_reads {
      */
     output:
     tuple val(condition), val(sample_id), path("trimmed_${sample_id}_{1,2}_paired.fastq.gz"), emit: reads
-    path("${sample_id}_trimmomatic_summary.txt"),                                            emit: summary
+    tuple val(sample_id), path("${sample_id}_trimmomatic_summary.txt"),                      emit: summary
     path("${sample_id}_trimmomatic.log"),                                                    emit: log
 
     script:
@@ -46,6 +48,8 @@ process trim_reads {
     """
     touch trimmed_${sample_id}_1_paired.fastq.gz
     touch trimmed_${sample_id}_2_paired.fastq.gz
-    touch ${sample_id}_trimmomatic_summary.txt ${sample_id}_trimmomatic.log
+    touch ${sample_id}_trimmomatic.log
+    # same lines as a real -summary, so main.nf's read-pair check runs in stub tests too
+    printf 'Input Read Pairs: 1000000\\nBoth Surviving Reads: 950000\\nBoth Surviving Read Percent: 95.00\\n' > ${sample_id}_trimmomatic_summary.txt
     """
 }

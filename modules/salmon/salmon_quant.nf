@@ -41,6 +41,8 @@ process salmon_quant {
     stub:
     """
     mkdir -p ${sample_id}
-    touch ${sample_id}/quant.sf ${sample_id}/lib_format_counts.json
+    touch ${sample_id}/quant.sf
+    # reverse-stranded counts, so main.nf's strandedness check and Qualimap's protocol run in stub tests too
+    printf '{"expected_format": "ISR", "compatible_fragment_ratio": 0.98, "ISF": 20, "ISR": 980, "IU": 0, "SF": 0, "SR": 0, "U": 0}\\n' > ${sample_id}/lib_format_counts.json
     """
 }

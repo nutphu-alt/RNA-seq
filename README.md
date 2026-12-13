@@ -30,7 +30,7 @@ cd RNA-seq
 
 - Linux (or WSL2 on Windows), Nextflow 26.04.6, Java 17–26 and Conda. The pipeline stops on any other Nextflow version; run it with `NXF_VER=26.04.6` in front of the command. Every tool is installed by Conda on the first run; no container engine is needed.
 - Memory and CPUs: STAR needs about 44 GB of memory for a mouse or human genome, so mode 3 needs a machine with at least 48 GB available to Linux (WSL2). The defaults, `--max_cpus 30` and `--max_memory '50 GB'`, are set for a 16-core / 32-thread workstation with 64 GB RAM and a 54 GB WSL2 VM (see below). On another machine, set both to what it has: mode 3 stops at launch if `max_memory` is more than the machine has.
-- How the steps share that machine: STAR aligns one sample at a time (20 CPUs, 44 GB); trimming, FastQC and Salmon run beside it; Qualimap runs for all samples together after STAR. Per-step CPUs and memory are in `nextflow.config` (`process` block).
+- How the steps share that machine: STAR aligns one sample at a time (20 CPUs, 44 GB); trimming, FastQC and Salmon run beside it; Qualimap runs for each sample after its STAR and Salmon steps (it uses the strandedness Salmon detects). Per-step CPUs and memory are in `nextflow.config` (`process` block).
 - Disk space:
   - Reference indices: about 30 GB, kept in `D:\RNA_seq\reference_cache` (`/mnt/d/RNA_seq/reference_cache` in WSL) so they survive a new download of the pipeline. Without a D: drive, choose another folder with `--reference_cache`.
   - Intermediate files in the work folder: 100 GB or more (four samples of ~25 M read pairs).
@@ -64,7 +64,10 @@ nextflow run main.nf --mode <1, 2 or 3> [other arguments]
 | `--de_lfc_type` | `shrunken` | Apply the cutoff to the apeglm-`shrunken` or the `unshrunken` log2FC |
 | `--de_lfc_test` | `false` | `true`: DESeq2 tests \|log2FC\| > `de_lfc` directly (stricter) |
 | `--salmon_libtype` | `A` | Library strandedness: `A` (detect), `IU`, `ISF` or `ISR` |
-| `--run_fastqc`, `--run_kegg`, `--run_enrichment`, `--run_cluster_analysis`, `--run_qualimap`, `--run_multiqc` | `true` | Turn a step off with `false` |
+| `--min_trimmed_reads` | `10000` | Mode 3: a sample with fewer read pairs left after Trimmomatic is dropped (`0` keeps all) |
+| `--qualimap_protocol` | `auto` | `auto` uses each sample's detected strandedness; or `non-strand-specific`, `strand-specific-forward`, `strand-specific-reverse` for all samples |
+| `--stranded_threshold`, `--unstranded_threshold` | `0.8`, `0.1` | Rules of the strandedness check (see Mode 3) |
+| `--run_trimmomatic`, `--run_fastqc`, `--run_kegg`, `--run_enrichment`, `--run_cluster_analysis`, `--run_qualimap`, `--run_multiqc` | `true` | Turn a step off with `false` (mode 3) |
 | `--cluster_variable` | `condition` | Sample-sheet column whose groups are compared in the cluster analysis |
 | `--max_cpus`, `--max_memory` | `30`, `50 GB` | Limits of your machine |
 | `--reference_cache` | `/mnt/d/RNA_seq/reference_cache` | Folder for the reference indices (built once) |
@@ -106,15 +109,20 @@ nextflow run main.nf --mode 3 -w ~/rnaseq_work
 ```
 
 ```
-FastQC (raw) -> Trimmomatic -> FastQC (trimmed)
-  -> STAR (genome BAM + transcriptome BAM, one run per sample) -> Qualimap rnaseq
-  -> Salmon (alignment mode) -> tximport (gene counts and TPM)
+FastQC (raw) -> Trimmomatic -> FastQC (trimmed) -> drop samples with < 10,000 read pairs left
+  -> STAR (genome BAM + transcriptome BAM, one run per sample)
+  -> Salmon (alignment mode) -> strandedness check -> Qualimap rnaseq (protocol from the strandedness)
+  -> tximport (gene counts and TPM)
   -> DESeq2 (model fitted once) -> one DE analysis per contrast -> GO / KEGG enrichment
                                 -> cluster analysis over all conditions
   -> MultiQC report
 ```
 
-FastQC, Qualimap, MultiQC, enrichment and the cluster analysis can each be turned off (`--run_fastqc false` and so on).
+Trimmomatic, FastQC, Qualimap, MultiQC, enrichment and the cluster analysis can each be turned off (`--run_trimmomatic false`, `--run_fastqc false` and so on). Without Trimmomatic the raw reads go straight to STAR, which soft-clips leftover adapter; no adapter file is needed.
+
+**Samples with too few reads.** After Trimmomatic, a sample with fewer than `--min_trimmed_reads` read pairs left (default 10,000, as nf-core/rnaseq) is dropped with a warning: it is not aligned, and tximport and DESeq2 use the other samples. The numbers for every sample are in `trimmed_reads/summaries/read_pairs_after_trimming.tsv`. The run stops if a contrast group, or a variable of the design, is left without samples. The filter needs Trimmomatic, so it is off with `--run_trimmomatic false`.
+
+**Strandedness check.** Salmon counts how many fragments of each sample look forward-stranded (read 1 on the gene's strand) or reverse-stranded (dUTP / TruSeq Stranded). A sample is called `forward` or `reverse` when at least 80 % agree (`--stranded_threshold`), `unstranded` when the two shares differ by at most 10 points (`--unstranded_threshold`), and `undetermined` otherwise, with the same thresholds as nf-core/rnaseq. The calls are in `expression/strandedness.tsv` and in the MultiQC report. Samples that differ (for example a different library kit, or a sample swap), an undetermined sample, or a `--salmon_libtype` that does not match the data each give a warning, but the run goes on: Salmon counts every sample with its own library type. Qualimap uses each sample's call (`--qualimap_protocol auto`).
 
 <p align="center">
 <a href="docs/images/flowchart_mode3.png"><img width="850" alt="Flow chart of mode 3" src="docs/images/flowchart_mode3.png" /></a>
@@ -129,7 +137,7 @@ Put your files in the `data` folder. Each mode needs only the files marked for i
 |---|---|:---:|
 | `samplesheet.csv` | One row per sample: `sample,condition,fastq_1,fastq_2` | 1, 2, 3 |
 | `raw_reads/<sample>_{1,2}.fastq.gz` | Paired-end reads (any location works; see below) | 1, 2, 3 |
-| `adapters/adapters.fa` | Adapter sequences for Trimmomatic | 2, 3 |
+| `adapters/adapters.fa` | Adapter sequences for Trimmomatic | 2, 3 (not with `--run_trimmomatic false`) |
 | `contrasts.csv` | One row per comparison: `id,variable,reference,target` | 3 |
 | `reference/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz` | Genome, `.gz` or uncompressed | 3 |
 | `reference/Homo_sapiens.GRCh38.116.gtf.gz` | Gene annotation, `.gz` or uncompressed | 3 |
@@ -187,13 +195,13 @@ Mode 3 writes to `results_<date>/mode_3/`:
 
 | Folder | Contents |
 |---|---|
-| `multiqc/` | `multiqc_report.html`: FastQC, Trimmomatic, STAR, Qualimap, Salmon, gene types and mitochondrial % |
+| `multiqc/` | `multiqc_report.html`: FastQC, Trimmomatic, STAR, Qualimap, Salmon, strandedness, gene types and mitochondrial % |
 | `fastqc/raw/`, `fastqc/trimmed/` | FastQC reports (not with `--run_fastqc false`) |
-| `trimmed_reads/summaries/` | Trimmomatic log and read pairs kept, per sample |
+| `trimmed_reads/summaries/` | Trimmomatic log and read pairs kept, per sample; `read_pairs_after_trimming.tsv`: kept or dropped (`--min_trimmed_reads`) |
 | `star/<sample>/` | Sorted genome BAM + index (for IGV), STAR logs, splice junctions |
 | `qualimap/<sample>/` | Reads in exons / introns / between genes, 5'–3' coverage bias, strandedness |
 | `salmon/<sample>/` | Salmon quantification (`quant.sf`) and library type |
-| `expression/` | `gene_counts.tsv`, `gene_tpm.tsv`, `gene_tpm_expressed.tsv` (mean TPM ≥ 1), gene types, library summary |
+| `expression/` | `gene_counts.tsv`, `gene_tpm.tsv`, `gene_tpm_expressed.tsv` (mean TPM ≥ 1), gene types, library summary, `strandedness.tsv` |
 | `deseq2/qc/` | Normalised and VST counts, PCA, sample distances, size factors, dispersion plot |
 | `deseq2/<contrast>/` | `<contrast>_de_all_genes.tsv`, `<contrast>_de_significant.tsv`, volcano, MA plot, heatmaps |
 | `enrichment/<contrast>/` | GO (BP, CC, MF) and KEGG tables and plots, for all, up and down genes |

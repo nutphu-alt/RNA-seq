@@ -23,4 +23,10 @@ for m in 1 2 3; do
     --reference_cache "$D/reference_cache" --outdir "$D/results_mode$m" \
     --max_cpus 2 --max_memory '2 GB'      # stub tasks need 1 CPU / 1 GB; keeps the RAM launch check happy on any machine
 done
-echo "stub runs OK (modes 1-3)"
+# mode 3 without Trimmomatic (2026-12-13): raw reads straight to STAR, no --adapters needed
+nextflow run "$PIPE" -stub-run -profile stub --mode 3 --run_trimmomatic false \
+  --input "$D/samplesheet.csv" --contrasts "$D/contrasts.csv" \
+  --genome_fasta "$D/genome.fa.gz" --gtf "$D/genes.gtf" --adapters "$D/no_such_adapters.fa" \
+  --reference_cache "$D/reference_cache" --outdir "$D/results_mode3_notrim" \
+  --max_cpus 2 --max_memory '2 GB'
+echo "stub runs OK (modes 1-3, mode 3 without Trimmomatic)"

@@ -29,10 +29,22 @@ cd RNA-seq
 **Requirements**
 
 - Linux (or WSL2 on Windows), Nextflow 26.04.6, Java 17–26 and Conda. The pipeline stops on any other Nextflow version; run it with `NXF_VER=26.04.6` in front of the command. Every tool is installed by Conda on the first run; no container engine is needed.
-- Mode 3 needs about 44 GB of memory for STAR on a mouse or human genome, and up to 16 CPUs. Set `--max_memory` and `--max_cpus` to your machine: mode 3 stops at launch if `max_memory` is more than the machine has.
-- Disk space: about 30 GB for the reference indices, plus 100 GB or more for intermediate files in `work/` (four samples of ~25 M read pairs).
+- Memory and CPUs: STAR needs about 44 GB of memory for a mouse or human genome, so mode 3 needs a machine with at least 48 GB available to Linux (WSL2). The defaults, `--max_cpus 30` and `--max_memory '50 GB'`, are set for a 16-core / 32-thread workstation with 64 GB RAM and a 54 GB WSL2 VM (see below). On another machine, set both to what it has: mode 3 stops at launch if `max_memory` is more than the machine has.
+- How the steps share that machine: STAR aligns one sample at a time (20 CPUs, 44 GB); trimming, FastQC and Salmon run beside it; Qualimap runs for all samples together after STAR. Per-step CPUs and memory are in `nextflow.config` (`process` block).
+- Disk space:
+  - Reference indices: about 30 GB, kept in `D:\RNA_seq\reference_cache` (`/mnt/d/RNA_seq/reference_cache` in WSL) so they survive a new download of the pipeline. Without a D: drive, choose another folder with `--reference_cache`.
+  - Intermediate files in the work folder: 100 GB or more (four samples of ~25 M read pairs).
 - Internet access on the first run (Conda environments) and for KEGG (skipped with a note if the KEGG website cannot be reached).
-- On WSL2, keep the work folder and Conda environments on the Linux filesystem, not on `/mnt/c` and not in a path with a space: `-w ~/rnaseq_work` and `export NXF_CONDA_CACHEDIR=~/nxf_conda`. Give WSL enough memory in `C:\Users\<you>\.wslconfig` (`[wsl2]` `memory=48GB`), then run `wsl --shutdown`.
+- On WSL2, keep the work folder and Conda environments on the Linux filesystem, not on `/mnt/c` and not in a path with a space: `-w ~/rnaseq_work` and `export NXF_CONDA_CACHEDIR=~/nxf_conda`. Give WSL enough memory: by default it gets only half of the computer's RAM. For the default settings (64 GB computer), write in `C:\Users\<you>\.wslconfig`:
+
+  ```ini
+  [wsl2]
+  memory=54GB
+  processors=32
+  swap=16GB
+  ```
+
+  then run `wsl --shutdown` in Windows and open WSL again.
 
 ### Input files
 
@@ -93,13 +105,14 @@ nextflow run main.nf --mode <1, 2 or 3> [other arguments]
 | `--salmon_libtype` | `A` | Library strandedness: `A` (detect), `IU`, `ISF` or `ISR` |
 | `--run_fastqc`, `--run_kegg`, `--run_enrichment`, `--run_cluster_analysis`, `--run_qualimap`, `--run_multiqc` | `true` | Turn a step off with `false` |
 | `--cluster_variable` | `condition` | Sample-sheet column whose groups are compared in the cluster analysis |
-| `--max_cpus`, `--max_memory` | `30`, `52 GB` | Limits of your machine |
+| `--max_cpus`, `--max_memory` | `30`, `50 GB` | Limits of your machine |
+| `--reference_cache` | `/mnt/d/RNA_seq/reference_cache` | Folder for the reference indices (built once) |
 | `--outdir` | `results_<date>` | Output folder. Each mode writes into its own sub-folder (`mode_1/`, `mode_2/`, `mode_3/`) |
 | `-resume` | – | Continue a stopped run. On a later day, add `--run_date` with the first run's date (`yyyy-mm-dd`) |
 
 All other settings are in `nextflow.config`.
 
-**Reference indices are built once.** The decompressed genome, the STAR index and the Salmon reference are built on the first mode 3 run and kept in `data/reference_cache/`. A new `--read_length` or a GTF with a new file name gets its own index. If you replace a reference file but keep its name, delete its folder in `data/reference_cache/` first, or the old index is reused.
+**Reference indices are built once.** The decompressed genome, the STAR index and the Salmon reference are built on the first mode 3 run and kept in the reference cache (`D:\RNA_seq\reference_cache`; `--reference_cache`). A new `--read_length` or a GTF with a new file name gets its own index. If you replace a reference file but keep its name, delete its folder in the reference cache first, or the old index is reused.
 
 ### Mode 1: check raw reads
 
@@ -128,7 +141,7 @@ Trims the reads with Trimmomatic [2], then checks them again with FastQC. Use it
 ### Mode 3: full analysis
 
 ```bash
-NXF_VER=26.04.6 nextflow run main.nf --mode 3 -w ~/rnaseq_work --max_cpus 16 --max_memory '48 GB'
+NXF_VER=26.04.6 nextflow run main.nf --mode 3 -w ~/rnaseq_work
 ```
 
 ```

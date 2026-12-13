@@ -76,7 +76,7 @@ To keep the files elsewhere, point to them with `--data_dir`, or one by one with
 ### Run
 
 ```bash
-NXF_VER=26.04.6 nextflow run main.nf --mode <1, 2 or 3> [other arguments]
+nextflow run main.nf --mode <1, 2 or 3> [other arguments]
 ```
 
 | Argument | Default | Meaning |

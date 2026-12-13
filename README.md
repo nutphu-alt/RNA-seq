@@ -90,7 +90,7 @@ To keep the files elsewhere, point to them with `--data_dir`, or one by one with
 For mouse samples, such as the 4T1 / B16F10 example, set the species, a cache label and the mouse reference files:
 
 ```bash
-NXF_VER=26.04.6 nextflow run main.nf --mode 3 -w ~/rnaseq_work \
+nextflow run main.nf --mode 3 -w ~/rnaseq_work \
     --species mouse --genome_version GRCm39_ens112 \
     --genome_fasta data/reference/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz \
     --gtf data/reference/Mus_musculus.GRCm39.112.gtf.gz
@@ -138,7 +138,7 @@ All other settings are in `nextflow.config`.
 ### Mode 1: check raw reads
 
 ```bash
-NXF_VER=26.04.6 nextflow run main.nf --mode 1
+nextflow run main.nf --mode 1
 ```
 
 Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`.
@@ -150,7 +150,7 @@ Checks read quality with FastQC [1]. Reports are in `mode_1/fastqc/raw/`.
 ### Mode 2: trim reads
 
 ```bash
-NXF_VER=26.04.6 nextflow run main.nf --mode 2
+nextflow run main.nf --mode 2
 ```
 
 Trims the reads with Trimmomatic [2], then checks them again with FastQC. Use it to test the trimming before mode 3. Reports are in `mode_2/fastqc/trimmed/`, and the share of reads kept per sample in `mode_2/trimmed_reads/summaries/`.
@@ -162,7 +162,7 @@ Trims the reads with Trimmomatic [2], then checks them again with FastQC. Use it
 ### Mode 3: full analysis
 
 ```bash
-NXF_VER=26.04.6 nextflow run main.nf --mode 3 -w ~/rnaseq_work
+nextflow run main.nf --mode 3 -w ~/rnaseq_work
 ```
 
 ```
